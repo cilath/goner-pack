@@ -12,10 +12,10 @@ const letters=l=>(l.match(/[а-яёa-z]/gi)||[]).length;
 const wordlike=l=>{const c=l.replace(/\s/g,'').length,a=(l.match(/[а-яёa-z0-9]/gi)||[]).length;return c>0&&a/c>=.6&&letters(l)>=2};
 const fixTok=t=>{if(!/\d/.test(t))return null;const s=t.replace(/[OoОо]/g,'0').replace(/[lIІ|!]/g,'1').replace(',','.');return/^\d+(\.\d+)?$/.test(s)?s:null};
 const qtyStrict=s=>/^\d{1,2}(\.0)?$/.test(s)&&+s>=1;
-const qtyLike=s=>/^\d{1,2}(\.0+)?$/.test(s)&&+s>=1&&+s<=99,moneyLike=s=>/^\d{1,6}(\.\d{1,2})?$/.test(s),near=(a,b,e=.015)=>Math.abs(a-b)<=e;
+const qtyLike=s=>/^\d{1,2}(\.0+)?$/.test(s)&&+s>=1&&+s<=99;
 const intQty=s=>{const m=String(s).match(/^(\d{1,3})(?:[.,]0+)?$/);return m?+m[1]:null};
 const CUT=/^(?:палочк|ложк|нож|вилк|прибор)/i;
-const isTH=l=>has(l,'наименование',3)||(has(l,'сумма',2)&&(has(l,'кол',1)||has(l,'колв',2)||has(l,'количество',3)));
+const isTH=l=>has(l,'наименование',3)||/^кол\s*[-–.]?\s*(?:в[оo]?|ичество)(?:\s|$)/i.test(l)||(has(l,'сумма',2)&&(has(l,'кол',1)||has(l,'колв',2)||has(l,'количество',3)));
 const isPay=l=>has(l,'оплате',2);
 const isTot=l=>has(l,'итог',1)||has(l,'итого',1)||(has(l,'сумма',2)&&(has(l,'счета',2)||has(l,'скидки',2)))||has(l,'скидки',2)||has(l,'счета',1)||has(l,'экономия',2);
 const cutName=l=>{const w=words(l);if(has(l,'нож',1)&&has(l,'вилка',2))return'Нож и вилка';for(const[k,n]of[['палочки','Палочки'],['палочка','Палочки'],['ложки','Ложка'],['ложка','Ложка'],['вилки','Вилка'],['вилка','Вилка'],['ножи','Нож'],['нож','Нож'],['приборы','Приборы'],['прибор','Приборы']])if(w.some(x=>Math.abs(x.length-k.length)<=2&&lev(x,k)<=(k.length>5?2:k.length>=5?1:0)))return n;return''};
@@ -29,56 +29,41 @@ function nameish(l){if(String(l).split(/\s+/).some(x=>x.length>=8&&(x.match(/[а
  return big>0&&good/L>=.6}
 /* слова шапки/рекламы: название ресторана, «онлайн-касса», «японская & европейская кухня» — не могут быть частью названия блюда */
 const hdrish=l=>has(l,'кухня',1)||has(l,'европейская',3)||has(l,'касса',1)||has(l,'онлайн',2)||has(l,'евразия',2)||/&/.test(l);
-const money=l=>{const m=[...l.matchAll(/(\d{1,6}[.,]\d{2})(?!\d)/g)];return m.length?parseFloat(m[m.length-1][1].replace(',','.')):null};
 /* 013: нейросеть иногда ставит в номере похожую букву вместо цифры («104З362», «1О4З362»): в токенах, где ≥4 цифр, буквы-двойники заменяются цифрами */
 const DIG={'О':'0','о':'0','O':'0','o':'0','З':'3','з':'3','б':'6','Б':'6','I':'1','l':'1','|':'1','В':'8','B':'8','S':'5','Ч':'4'};
 const digFix=l=>String(l).replace(/[0-9ОоOoЗзбБIl|ВBSЧ]{6,12}/g,t=>(t.match(/\d/g)||[]).length>=4?t.replace(/[^0-9]/g,c=>DIG[c]||c):t);
 const pickNo=l=>{l=digFix(l);const m=[...l.matchAll(/(?<![\d.:,])\d{4,10}(?![\d]|[.:,]\d)/g)].map(x=>x[0]);if(m.length)return m.sort((a,b)=>b.length-a.length)[0];const s=l.match(/(\d[\d ]{3,12}\d)(?![.:]\d)/);return s&&!/[.:]/.test(l)?s[1].replace(/ /g,''):''};
-/* Строка таблицы: якорь — ближайшая к правому краю пара «количество + сумма с 2 знаками» (или «количество, цена, сумма»).
-   Всё правее якоря считается шумом OCR (рамка, фон), всё левее — названием. */
-const PFX=/^[{(\[‚,'`"«‘’„|\\]+/;
-function qtyTok(x){const r=x.replace(PFX,'');let m;
- if((m=r.match(/^(\d{1,2})[.,]0$/)))return{q:+m[1],g:false};
- if((m=r.match(/^([1-9])[4]?0$/))&&r!=='40')return{q:+m[1],g:true};                    // «10», «140» — это «1.0»
- if(PFX.test(x)&&/^[.,]?0$/.test(r))return{q:1,g:true};                                     // «‚0», «{0» — потеряна единица
- if(/^[.,]0$/.test(r))return{q:1,g:true};return null}
-function sumTok(x){const r=x.replace(PFX,'').replace(/[OoОо]/g,'0');let m;
- if((m=r.match(/^(\d{1,5})[.,](\d{2})[^\d]{0,2}$/)))return{v:+(m[1]+'.'+m[2]),raw:m[1]+'.'+m[2]};
- if((m=r.match(/^(\d{1,5})[.,:;](\d?)\S{0,2}$/)))return{v:null,raw:m[1]+'.'+m[2]};
- return null}
-function tolerantRow(t){for(let i=t.length-1;i>=1;i--){const st=sumTok(t[i]);
-  if(st){const q=qtyTok(t[i-1]);if(q)return{qty:q.q,qg:q.g,sum:st.v,sumRaw:st.v==null?st.raw:'',start:i-1};
-   const g=t[i-1].match(/^[{(\[‚,'`"]?1?[.,]?0(\d{2,4}[.,]\d{2})$/);if(g)return{qty:1,qg:true,sum:+g[1].replace(',','.'),sumRaw:'',start:i-1}}   // «‚070,59»
-  const g=t[i].match(/^[{(\[‚,'`"]1?[.,]?0(\d{2,4}[.,]\d{2})\D{0,2}$/);if(g&&i>=1)return{qty:1,qg:true,sum:+g[1].replace(',','.'),sumRaw:'',start:i}}
- return null}
-function rowOf(l){const t=l.split(' ').filter(Boolean),F=t.map(x=>fixTok(x.replace(/[;:,]+$/,'')));
- const isSum=x=>x!==null&&/^\d{1,6}\.\d{2}$/.test(x);
- for(let i=t.length-2;i>=0;i--){
-  if(F[i]===null||!isSum(F[i+1]))continue;
-  let qty,sum,start,d=[];
-  if(i>=1&&F[i-1]!==null&&qtyLike(F[i-1])&&isSum(F[i])&&near(+F[i-1]*+F[i],+F[i+1])){qty=+F[i-1];sum=+F[i+1];start=i-1}            // «кол-во цена сумма», цена × кол-во = сумма
-  else if(qtyStrict(F[i])){qty=+F[i];sum=+F[i+1];start=i;if(/^[1-9]0$/.test(F[i])&&!/[.,]/.test(t[i])){qty=+F[i][0];d.qg=true}}   // 012: «10» без точки на чеке «Евразии» — почти всегда «1.0» с потерянной точкой                                                                                // «кол-во сумма» (формат с чека Евразии: «1.0 271.89»)
-  else if(i>=1&&F[i-1]!==null&&qtyLike(F[i-1])&&isSum(F[i])){qty=+F[i-1];sum=+F[i+1];start=i-1;d.push('сумма не сходится с ценой × количеством')}
-  else continue;
-  const used=start===i-1?3:2;
-  const tail=t.slice(start+used).filter(x=>/[а-яёa-z0-9]{2,}/i.test(x));
-  if(tail.length)d.push('справа от суммы есть лишний текст (шум OCR): '+tail.join(' ').slice(0,30));
-  if(qty>=10)d.push('количество ≥ 10: проверьте (возможно потерялась точка в «1.0»)');if(d.qg)d.push('количество прочитано неуверенно');
-  const raw=t.slice(start,start+used).join(' ');if(/[A-Za-zА-Яа-я|!]/.test(raw))d.push('цифры исправлены после OCR');
-  const ln=lead(clean(t.slice(0,start).join(' ')));if(ln.cut)d.push('начало строки очищено от шума OCR');if(/\d{2,}/.test(ln.name))d.push('в названии есть цифры: возможно, слились две строки чека');const gn=glyph(ln.name);if(gn!==ln.name){ln.name=gn;d.push('символ «(» заменён на «С»: проверьте название')}
-  return{kind:'row',name:sentence(ln.name),qty,sum,d,qg:!!d.qg,dot:/[.,]/.test(t[start])}}
- /* 012: терпимый вариант для телефона. На чеках «Евразии» количество всегда вида «N.0», а Tesseract.js теряет/искажает его:
-    «‚0», «{0», «{1,0», «10», «140» (запятая прочитана как 4), «‚070,59» (количество слиплось с суммой).
-    Сумма может быть прочитана частично: «118.0», «21.%», «169:». Строка НЕ теряется: количество помечается как угаданное,
-    нечитаемая сумма — как отсутствующая (sum=null, sumRaw), а окончательное значение решается сравнением проходов. */
- const tq=tolerantRow(t);if(tq){const d=[];const ln=lead(clean(t.slice(0,tq.start).join(' ')));if(ln.cut)d.push('начало строки очищено от шума OCR');
-  if(tq.qg)d.push('количество прочитано неуверенно');if(tq.sum==null)d.push('сумма не прочитана'+(tq.sumRaw?` (видно «${tq.sumRaw}»)`:''));
-  const gn=glyph(ln.name);if(gn!==ln.name){ln.name=gn}if(letters(ln.name)>=3)return{kind:'row',name:sentence(ln.name),qty:tq.qty,sum:tq.sum,sumRaw:tq.sumRaw,qg:tq.qg,d,dot:true}}
- /* запасной вариант: строка заканчивается числами, но без двух знаков в сумме */
- let k=0;while(k<3&&k<t.length&&F[t.length-1-k]!==null)k++;
- if(!k)return{kind:'text'};return{kind:k===1?'one':'bad'}}
+/* Количество читается из собственной ячейки либо из текста. Правые ячейки
+   отбрасываются как хвост строки: их значения не проверяются и не используются. */
+const PFX=/^[{(\[‚,'"\x60«‘’„|\\]+/;
+function rowOf(l,hint,inTable){
+ const t=l.split(' ').filter(Boolean);
+ function item(raw,qty,g,dot){const d=[],n=lead(clean(raw));
+  if(n.cut)d.push('начало строки очищено от шума OCR');
+  const name=glyph(n.name);if(name!==n.name)d.push('символ «(» заменён на «С»: проверьте название');
+  if(g)d.push('количество прочитано неуверенно');
+  if(qty>=10&&g)d.push('количество ≥ 10: проверьте по фото');
+  return{kind:'row',name:sentence(name),qty,qg:g,d,dot}}
+ if(hint&&hint.name&&letters(hint.name)>=3)return item(hint.name,hint.qty,hint.post<.9,true);
+ // «N.0» — печатный формат количества. После него пропускаем все
+ // правые ячейки, включая неразборчивые. Не режем название перед единицей измерения.
+ for(let i=1;i<t.length;i++){const raw=t[i].replace(PFX,''),m=raw.match(/^(\d{1,2})[.,]0+$/),name=t.slice(0,i).join(' ');
+  if(!m||+m[1]<1||letters(name)<3||/^(?:мл|л|г|гр|кг)\.?$/i.test(t[i+1]||''))continue;
+  const prev=i>1?t[i-1]:'',before=t.slice(0,i-1).join(' ');
+  if(inTable&&/^[1-9]\d?$/.test(prev)&&/[а-яёa-z)\]]$/i.test(before))return item(before,+prev,false,false);
+  return item(name,+m[1],false,true)}
+ for(let i=1;i<t.length;i++){const raw=t[i].replace(PFX,''),nm=t.slice(0,i).join(' '),tail=t.slice(i+1);
+  if(letters(nm)<3||!/[а-яёa-z)\]]$/i.test(nm)||tail.some(w=>/^[а-яёa-z]{3,}/i.test(w)&&!/^(?:руб|р\.)$/i.test(w)))continue;
+  if(inTable&&/^[1-9]\d?$/.test(raw)){const g=/^[1-9]0$/.test(raw)&&tail.length>0;return item(nm,g?+raw[0]:+raw,g,false)}
+  if(inTable&&/^([1-9])[4]0$/.test(raw))return item(nm,+raw[0],true,false);
+  if(inTable&&(/^[.,]0$/.test(raw)||raw==='0'&&PFX.test(t[i])||/^[{(\[‚,'\x60"]1?[.,]?0\d{2,4}[.,]\d{2}$/.test(t[i])))return item(nm,1,true,true);
+ }
+ if(inTable){const i=t.findIndex((w,i)=>i>0&&/^\d+[.,]\d{1,2}$/.test(w)&&t.slice(i+1).every(v=>!/^[а-яёa-z]{3,}/i.test(v)));
+  if(i>0&&letters(t.slice(0,i).join(' '))>=3)return item(t.slice(0,i).join(' '),0,true,false)}
+ return{kind:'text'}
+}
 function parse(text,meta){
- const RL=String(text).split(/\r?\n/).filter(s=>s.trim()).map(digFix),L=RL.map(s=>s.replace(/\s+/g,' ').trim()),U=new Set(),out={no:'',ex:'',notes:'',items:[],skipped:[],dropped:[],warn:[],check:null,quality:'bad',score:0,tableFound:false};
+ const RL=String(text).split(/\r?\n/).filter(s=>s.trim()).map(digFix),L=RL.map(s=>s.replace(/\s+/g,' ').trim()),U=new Set(),out={no:'',ex:'',notes:'',items:[],skipped:[],dropped:[],warn:[],quality:'bad',score:0,tableFound:false};
  /* 1. номер: допускаем ошибки OCR в «ПРЕДЧЕК АДМИН №» */
  let ni=L.findIndex(l=>has(l,'предчек',2)||(has(l,'админ',1)&&/\d/.test(l)));if(ni<0)ni=L.findIndex(l=>has(l,'предчек',3)||has(l,'админ',2));
  if(ni>=0){out.no=pickNo(L[ni])||(/время/.test(cyr(L[ni+1]||''))?'':pickNo(L[ni+1]||''));U.add(ni)}
@@ -87,7 +72,7 @@ function parse(text,meta){
  const th=L.findIndex(isTH);let te=L.length;if(th>=0){out.tableFound=true;U.add(th);for(let i=th+1;i<L.length;i++)if(isTot(L[i])||isPay(L[i])){te=i;break}}
  const inT=i=>th>=0&&i>th&&i<te;
  /* 3. приборы + доп. ID над ними */
- const cuts=[];L.forEach((l,i)=>{if(inT(i)||U.has(i))return;const n=cutName(l);if(!n)return;cuts.push(i);U.add(i);const w=l.split(' ').map(x=>fixTok(x.replace(/^[{(\[‚,'`]+/,'').replace(/[;:,.]+$/,''))).find(x=>x&&qtyLike(x));if(w)out.items.push({name:n,qty:+w,kind:'cutlery',doubt:[]});else if(/[:;]/.test(l))out.items.push({name:n,qty:1,kind:'cutlery',doubt:['количество прибора не прочитано'],qg:true})});
+ const cuts=[];L.forEach((l,i)=>{if(inT(i)||U.has(i))return;const n=cutName(l);if(!n)return;cuts.push(i);U.add(i);const w=l.split(' ').map(x=>fixTok(x.replace(/^[{(\[‚,'`]+/,'').replace(/[;:,.]+$/,''))).find(x=>x&&qtyLike(x));if(w)out.items.push({name:n,qty:+w,kind:'cutlery',line:i,doubt:[]});else if(/[:;]/.test(l))out.items.push({name:n,qty:1,kind:'cutlery',line:i,doubt:['количество прибора не прочитано'],qg:true})});
  const exRe=/^(?:\S{1,4}\s+){0,2}\D{0,2}(\d{4,10})\s*[:;.]?\s*$/;
  if(cuts.length){for(let j=cuts[0]-1;j>=Math.max(0,cuts[0]-3);j--){const m=L[j].match(exRe);if(m){out.ex=m[1];U.add(j);out.exPos={line:j,aboveCut:cuts[0]-j,afterNo:ni>=0?j-ni:null};break}}}
  if(!out.ex&&cuts.length)for(let j=cuts[0]-1;j>=Math.max(0,cuts[0]-3);j--){if(U.has(j))continue;const m=L[j].match(/(?<![\d.,])(\d{5,10})\s*[:;](?![\d])/);if(m){out.ex=m[1];U.add(j);out.exPos={line:j,aboveCut:cuts[0]-j,afterNo:ni>=0?j-ni:null};break}}
@@ -98,7 +83,7 @@ function parse(text,meta){
   for(let i=ck+1;i<L.length&&!isPay(L[i])&&!isTH(L[i])&&!isTot(L[i])&&!(th>=0&&i>=th);i++){if(U.has(i))break;if(!wordlike(L[i])){if(nt.length){U.add(i);break}continue}nt.push(L[i]);U.add(i)}
   out.notes=nt.join(' ')}
  /* 5. таблица позиций */
- const rows=[];let pend='',pendL=-1,prev=null;const flush=()=>{if(pend){out.skipped.push({line:pend,why:'строка без количества'});pend=''}};
+ const rows=[];let pend='',pendL=-1,prev=null;const flush=()=>{if(pend){rows.push({name:sentence(pend),qty:0,kind:'dish',line:pendL,src:[pendL],qg:true,doubt:['количество не прочитано: укажите по фото']});pend=''}};
  const lo=th>=0?th+1:0,hi=th>=0?te:L.length;
  const FN_END=/(?:^|\s)(?:с|со|из|на|по|и|в|без|для|от)$/i;
  /* шум слева: «Же | горячий…», «ий      ТОРИ пицца маки», «нь     Киото маки» — короткий обрывок, отделённый «|» или большим пробелом */
@@ -114,39 +99,29 @@ function parse(text,meta){
   if(!nameish(tx)||hdrish(tx)||isTot(tx)||isPay(tx)||isTH(tx)||cutName(tx))return'';
   const ok=FN_END.test(pn)||PRE.test(w[0])||/^[а-яё]/.test(tx);if(!ok)return'';return tx.toLowerCase()}
  for(let i=lo;i<hi;i++){if(U.has(i))continue;const l=th>=0?tclean(RL[i]):L[i];if(!l)continue;
-  const ct=prev&&!pend&&th>=0&&!/\d\s*[.,:;]\s*\d/.test(RL[i])&&rowOf(l).kind!=='row'?contOf(RL[i],prev.name):'';if(ct){U.add(i);prev.name=(prev.name+' '+ct).replace(/\s+/g,' ');if(!prev.doubt.includes('перенос названия'))prev.doubt.push('перенос названия');prev.cont=(prev.cont||0)+1;(prev.src=prev.src||[prev.line]).push(i);continue}
+  if(th>=0&&isTH(l)){U.add(i);continue}
+  const r=rowOf(l,meta&&meta.rowHints&&meta.rowHints[i],inT(i));
+  const ct=prev&&!pend&&th>=0&&!/\d\s*[.,:;]\s*\d/.test(RL[i])&&r.kind!=='row'?contOf(RL[i],prev.name):'';if(ct){U.add(i);prev.name=(prev.name+' '+ct).replace(/\s+/g,' ');if(!prev.doubt.includes('перенос названия'))prev.doubt.push('перенос названия');prev.cont=(prev.cont||0)+1;(prev.src=prev.src||[prev.line]).push(i);continue}
   if(th<0&&(isTot(l)||isPay(l)||/\d{2}\.\d{2}\.\d{2,4}|\d{1,2}:\d{2}/.test(l)))continue;
-  if(!wordlike(l))continue;const r=rowOf(l);
+  if(!wordlike(l))continue;
   if(r.kind==='text'){ /* строка без чисел: часть названия только внутри таблицы, не мусор и не шапка/реклама; без найденного заголовка таблицы фрагменты не склеиваются вообще */
    const okTxt=th>=0&&nameish(l)&&!hdrish(l);if(!okTxt)continue;U.add(i);
    if(prev&&/^[а-яёa-z]/.test(l)&&!pend&&!/\d.*\d/.test(l)&&l.split(' ').length<=6){prev.name+=' '+clean(l);(prev.src=prev.src||[prev.line]).push(i);if(!prev.doubt.includes('перенос названия'))prev.doubt.push('перенос названия')}else if(words(l).some(x=>x.length>=4)&&/[а-яё]{3}/i.test(l)){flush();pend=lead(clean(l)).name;pendL=i}continue}
   if(th<0&&(r.kind!=='row'))continue;                                                  // вне таблицы строка без «количество + сумма» — не позиция и не «пропущенная строка»
   U.add(i);
-  if(r.kind!=='row'||letters(r.name)<3&&!pend){flush();out.skipped.push({line:clean(l),why:'не удалось определить количество и сумму'});prev=null;continue}
+  if(r.kind!=='row'||letters(r.name)<3&&!pend){flush();out.skipped.push({line:clean(l),why:'не удалось отделить название и количество'});prev=null;continue}
   if(hdrish(r.name)&&!pend){out.skipped.push({line:clean(l),why:'похоже на шапку или рекламу'});prev=null;continue}
   let nm=r.name;const d=[...r.d];let src=[i];
-  if(pend){const glue=/^[а-яё]/.test(r.name)||FN_END.test(pend);if(glue&&!hdrish(pend)){nm=pend+' '+r.name;d.push('перенос названия');src=[pendL,i]}else out.skipped.push({line:pend,why:'начало названия без количества'});pend=''}
+  if(pend){const glue=/^[а-яё]/.test(r.name)||FN_END.test(pend);if(glue&&!hdrish(pend)){nm=pend+' '+r.name;d.push('перенос названия');src=[pendL,i]}else out.skipped.push({line:pend,why:'начало названия без количества',at:pendL});pend=''}
   if(th<0)d.push('таблица позиций не найдена: проверьте строку');
-  prev={name:nm,qty:r.qty,kind:CUT.test(nm)?'cutlery':'dish',doubt:d,sum:r.sum,dot:r.dot};if(r.sumRaw)prev.sumRaw=r.sumRaw;if(r.qg)prev.qg=true;prev.line=i;prev.src=src;if(meta&&meta.lineY&&meta.lineY[i]!=null)prev.y=meta.lineY[i];rows.push(prev)}
+  prev={name:nm,qty:r.qty,kind:CUT.test(nm)?'cutlery':'dish',doubt:d,dot:r.dot};if(r.qg)prev.qg=true;prev.line=i;prev.src=src;if(meta&&meta.lineY&&meta.lineY[i]!=null)prev.y=meta.lineY[i];rows.push(prev)}
  flush();
- const dots=rows.filter(r=>r.dot).length;if(dots&&dots>=rows.length/2)rows.forEach(r=>{if(!r.dot)r.doubt.push('количество без «.0»: возможна ошибка OCR')});
  out.items.push(...rows.map(({dot,...r})=>r));
- /* 6. сверка итога. Итог напечатан несколько раз («к оплате» сверху, «Сумма счёта», «Итог», «к оплате» снизу):
-    собираем все прочтения; если сумма позиций совпала хотя бы с одним — позиции согласованы с чеком. */
- const cand=[];L.forEach((l,i)=>{if(i<te&&!(isPay(l)&&(th<0||i<th)))return;if(isPay(l)||has(l,'итог',1)||has(l,'итого',1)||(has(l,'сумма',2)&&(has(l,'счета',2)||has(l,'скидки',2)))){const m=money(l);if(m!==null&&m>0)cand.push(m)}});
- const votes={};cand.forEach(v=>{const k=v.toFixed(2);votes[k]=(votes[k]||0)+1});
- const sum=rows.reduce((a,r)=>a+(r.sum||0),0),best=Object.entries(votes).sort((a,b)=>b[1]-a[1])[0];
- if(cand.length&&rows.length){const ok=cand.some(v=>near(sum,v,.02));out.check={sum:+sum.toFixed(2),total:ok?+sum.toFixed(2):+best[0],readings:cand,ok};
-  if(ok&&th<0)out.items.forEach(r=>{r.doubt=r.doubt.filter(x=>!x.startsWith('таблица позиций не найдена'))});
-  if(!ok)out.warn.push(`Сумма позиций ${sum.toFixed(2)} не сходится с итогом чека (прочитано: ${[...new Set(cand.map(v=>v.toFixed(2)))].join(', ')}). Возможно, потеряна строка или неверно прочитана цифра. Сверьте с фото.`)}
- /* 7. объединение повторов */
- const mg=[];out.items.forEach(x=>{const key=x.kind+norm(x.name),y=mg.find(z=>z.key===key);if(y){y.qty+=x.qty;y.sum=+((y.sum||0)+(x.sum||0)).toFixed(2);y.dup=(y.dup||1)+1;x.doubt.forEach(d=>y.doubt.includes(d)||y.doubt.push(d))}else mg.push({...x,key})});
- out.items=mg.map(({key,...r})=>r).sort((a,b)=>(a.kind==='cutlery')-(b.kind==='cutlery'));
+ out.items.sort((a,b)=>a.line-b.line);
  out.dropped=L.filter((l,i)=>!U.has(i));
- const dish=out.items.some(x=>x.kind==='dish');
- out.quality=out.no&&out.tableFound&&dish&&out.check&&out.check.ok?'good':out.no&&out.items.length?'ok':'bad';
- const dsh=out.items.filter(x=>x.kind==='dish'),okN=dsh.filter(x=>nameish(x.name)&&!hdrish(x.name)),clr=okN.filter(x=>!x.doubt.length).length;
- out.score=(out.no?30:0)+(out.tableFound?30:0)+(out.check?(out.check.ok?70:-25):0)+(out.ex?8:0)+clr*6+(okN.length-clr)*3-(dsh.length-okN.length)*15-out.skipped.length*8;
+ const dsh=out.items.filter(x=>x.kind==='dish'),okN=dsh.filter(x=>nameish(x.name)&&!hdrish(x.name)),clr=okN.filter(x=>!x.doubt.length&&x.qty>0).length;
+ out.quality=out.tableFound&&clr>0&&clr===dsh.length&&!out.skipped.length?'good':out.items.length?'ok':'bad';
+ out.score=(out.no?22:0)+(out.tableFound?30:0)+(out.ex?15:0)+clr*7+(okN.length-clr)*3-(dsh.length-okN.length)*15-out.skipped.length*8;
  return out}
 /* Пересборка строк по геометрии слов: слова одной визуальной строки (близкий y) склеиваются слева направо,
    даже если OCR разнёс их по разным строкам/блоками (так теряются количество и сумма рядом с названием). */
@@ -159,7 +134,7 @@ function linesFromWords(words){const W=(words||[]).filter(w=>w&&String(w.text).t
 /* разбор текста одной таблицы (проход по полосе между заголовком и итогами): добавляем служебные строки, чтобы действовали все правила таблицы */
 const parseTable=text=>parse('Наименование Кол-во Сумма\n'+String(text||'').trim()+'\nИтого');
 /* «мягкие» пометки (перенос названия, очистка начала строки, разные прочтения названия) не требуют подтверждения, если название найдено в справочнике */
-const SOFT=/^(перенос названия|начало строки очищено|проходы OCR прочитали название по-разному|цифры исправлены|символ «\(» заменён|справа от суммы есть лишний текст|сумма \d+\.\d+ выбрана из прочтений)/;
+const SOFT=/^(перенос названия|начало строки очищено|проходы OCR прочитали название по-разному|цифры исправлены|символ «\(» заменён)/;
 const hard=x=>(x.doubt||[]).filter(d=>!(x.st==='o'&&SOFT.test(d)));
 const needsOk=(x,on)=>!!(hard(x).length||(on&&x.kind!=='cutlery'&&x.st!=='o'));
 /* 018: заказ по чеку определяется ТОЛЬКО ID заказа (доп. ID — число с двоеточием над приборами). Номер предчека необязателен.

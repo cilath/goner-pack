@@ -104,43 +104,55 @@ function layout(items,o){o=o||{};const L=items.filter(z=>z.text&&z.text.trim());
    parts:R.w.map(z=>({text:z.text,conf:z.conf,x0:z.x0,y0:z.y0,x1:z.x1,y1:z.y1,rx0:z.rx0,rx1:z.rx1,ang:z.ang,wide:z.wide,sl:z.sl,m:z.m,cf:z.cf,fx0:z.fx0,fk:z.fk}))}});
  return{lines,text:lines.map(l=>l.text).join('\n'),region,hm}}
 /* ---------- 017: колонка количества ---------- */
-const TOT=/итог|сумма\s*сч|скидк|оплат|эконом/i,HDR=l=>/наимен/i.test(l)||/кол[\s\S]{0,3}в/i.test(l)&&/сумм/i.test(l);
+const TOT=/итог|сумма\s*сч|скидк|оплат|эконом/i,HDR=l=>/наимен/i.test(l)||/^кол[\s.–-]*(?:в[оo]?|ичество)(?:\s|$)/i.test(l);
 const xOf=(p,t)=>p.fx0+(t+.5)*p.fk;
-const isQtyTok=s=>/^[^\dа-яёa-z]?\d{1,2}[.,:]\d?[^\dа-яёa-z]{0,2}$/i.test(String(s).trim()),isQtyFull=s=>/^\d{1,2}[.,]\d$/.test(String(s).trim());
-const isSumTok=s=>/\d{1,5}\s?[.,:;]\s?\d/.test(s)&&!/[а-яё]{2}/i.test(s);
+const isQtyTok=s=>/^[{(\[‚,'"\x60|]?(?:[1-9]\d?[.,]0|[1-9]\d?|[.,]0)$/.test(String(s).trim());
 /* кадры части, попадающие в отрезок x ∈ [a,b) */
 function framesIn(p,a,b){if(!p.m)return null;const t0=Math.ceil((a-p.fx0)/p.fk-.5),t1=Math.floor((b-p.fx0)/p.fk-.5)+1;return CTC.slice(p.m,t0,t1)}
 function tableOf(lines){let hi=-1;for(let i=0;i<lines.length;i++)if(HDR(lines[i].text)){hi=i;break}if(hi<0)return null;
- /* заголовок мог разделиться на две строки («Наименование» / «Кол-в Сумма») */
  let hp=null,hl=hi;for(const i of[hi,hi+1])if(lines[i])for(const p of lines[i].parts)if(/кол/i.test(p.text)){hp=p;hl=Math.max(hl,i)}
  let end=lines.length;for(let i=hl+1;i<lines.length;i++)if(TOT.test(lines[i].text)){end=i;break}
- let qx=null;if(hp&&hp.cf){const k=hp.text.search(/кол/i),v=hp.text.slice(k).search(/в/i);if(k>=0&&hp.cf[k]!=null){const e=v>0&&hp.cf[k+v]!=null?hp.cf[k+v]:hp.cf[Math.min(hp.cf.length-1,k+4)];qx=[xOf(hp,hp.cf[k]),xOf(hp,e)+.5*hp.fk]}}
+ let qx=null;if(hp){const k=hp.text.search(/кол/i),m=hp.text.slice(k).match(/^кол(?:[\s.–-]*в[оo]?|ичество)/i);
+  if(m&&hp.cf&&hp.cf[k]!=null&&hp.cf[k+m[0].length-1]!=null)qx=[xOf(hp,hp.cf[k]),xOf(hp,hp.cf[k+m[0].length-1])+.5*hp.fk];
+  else if(m&&k===0&&m[0].length>=hp.text.trim().length-1)qx=[hp.rx0??hp.x0,hp.rx1??hp.x1]}
  return{hi,hl,end,qx}}
-async function qtyColumn(g,lines,runner,keys,hm,o){const tb=tableOf(lines);if(!tb)return{found:false};const rows=[];let ms=0,calls=0;
- for(let i=tb.hl+1;i<tb.end&&rows.length<45;i++){const l=lines[i],P=[...l.parts].sort((a,b)=>a.x0-b.x0);let s=null;for(let k=P.length-1;k>=0;k--)if(isSumTok(P[k].text)){s=P[k];break}
-  let q=null;if(s){const k=P.indexOf(s);if(k>0&&isQtyTok(P[k-1].text))q=P[k-1]}rows.push({i,l,s,q})}
- /* x-границы ячейки количества: от правого края суммы (числа выровнены по правому краю) по строкам, где количество — отдельная рамка; иначе — по заголовку */
- const cal=rows.filter(r=>r.s&&r.q&&isQtyFull(r.q.text)).map(r=>{const H=r.s.y1-r.s.y0;return[(r.s.rx1-r.q.rx0)/H,(r.s.rx1-r.q.rx1)/H]}),off=cal.length>=2?[med(cal.map(c=>c[0])),med(cal.map(c=>c[1]))]:null;
- const out={found:true,header:!!tb.qx,calibrated:!!off,rows:0};
- for(const r of rows){const ref=r.s||r.l.parts.reduce((a,b)=>b.x1>a.x1?b:a),H=ref.y1-ref.y0;let cx0,cx1;
-  if(off&&r.s){cx0=r.s.rx1-off[0]*H-.45*H;cx1=r.s.rx1-off[1]*H+.3*H;if(r.q&&/\d\d/.test(r.q.text))cx0-=.65*H}
+function qtyTokenPart(l,qx,hm){
+ const x0=p=>p.rx0??p.x0,x1=p=>p.rx1??p.x1;
+ const P=[...l.parts].sort((a,b)=>x0(a)-x0(b));
+ // Опорой служит сама ячейка количества, а не цена или сумма справа.
+ const C=P.filter((p,k)=>isQtyTok(p.text)&&P.slice(0,k).some(n=>/[а-яёa-z]{3}/i.test(n.text))&&(!qx||(x0(p)+x1(p))/2>=qx[0]-1.15*hm&&(x0(p)+x1(p))/2<=qx[1]+1.05*hm));
+ return C.find(p=>/[.,]0$/.test(p.text.trim()))||C[0]||null;
+}
+async function qtyColumn(g,lines,runner,keys,hm,o){const tb=tableOf(lines);if(!tb)return{found:false};
+ const A=lines.slice(tb.hl+1,tb.end).slice(0,45).map(l=>({l,q:qtyTokenPart(l,tb.qx,hm)}));let ms=0,calls=0;
+ const known=A.filter(r=>r.q&&/^[1-9]\d?[.,]0$/.test(r.q.text.trim())),xx=p=>p.rx0??p.x0,xe=p=>p.rx1??p.x1;
+ const plausible=known.filter(r=>known.filter(z=>Math.abs(xe(z.q)-xe(r.q))<=1.4*hm).length>=2);
+ const cal=plausible.length>=2?[med(plausible.map(r=>xx(r.q))),med(plausible.map(r=>xe(r.q)))]:null;
+ const out={found:true,header:!!tb.qx,calibrated:!!cal,rows:0};
+ for(const r of A){const parts=r.l.parts,ref=r.q||parts.filter(p=>/[а-яёa-z]{3}/i.test(p.text)).sort((a,b)=>(b.x1-b.x0)-(a.x1-a.x0))[0];if(!ref)continue;
+  const H=ref.y1-ref.y0;let cx0,cx1;
+  if(r.q){cx0=xx(r.q)-.28*H;cx1=xe(r.q)+.23*H}
+  else if(cal){cx0=cal[0]-.4*H;cx1=cal[1]+.3*H}
   else if(tb.qx){cx0=tb.qx[0]-.3*H;cx1=tb.qx[1]+.3*H}else continue;
-  if(cx1-cx0<.5*H)continue;const xc=(cx0+cx1)/2,sl=ref.sl||0,yc=(ref.y0+ref.y1)/2+sl*(xc-(ref.rx0+ref.rx1)/2),box={x0:cx0,x1:cx1,y0:yc-H/2,y1:yc+H/2,ang:Math.atan(sl)*180/Math.PI,wide:false};
+  if(cx1-cx0<.5*H||!parts.some(p=>xe(p)>=cx0&&xx(p)<cx1))continue;
+  const xc=(cx0+cx1)/2,sl=ref.sl||0,yc=(ref.y0+ref.y1)/2+sl*(xc-(xx(ref)+xe(ref))/2),box={x0:cx0,x1:cx1,y0:yc-H/2,y1:yc+H/2,ang:Math.atan(sl)*180/Math.PI,wide:false};
   const sc=[];const t0=now(),R=await recognizeBoxes(g,[box],runner,keys,{rect:false});ms+=now()-t0;calls+=R.calls;const d=R.res[0];if(d&&d.m)sc.push(CTC.qtyScores(d.m));
-  for(const p of r.l.parts)if(p.m&&p.x1>cx0&&p.x0<cx1){const f=framesIn(p,cx0,cx1);if(f&&f.T>=3)sc.push(CTC.qtyScores(f))}
-  const pick=CTC.qtyPick(sc);if(pick){r.l.qcol={...pick,x0:cx0,x1:cx1,read:d?d.text:'',box};out.rows++}
-  /* сумма: те же кадры, только цифры и точка — дочитывание «384.4» → «384.48» */
-  if(r.s&&r.s.m){const f=framesIn(r.s,Math.max(cx1-.1*H,r.s.x0),r.s.x1+H);if(f){const mm=digitsOnly(f);if(/^\d{1,5}\.\d\d$/.test(mm))r.l.scol=mm}}}
+  for(const p of parts)if(p.m&&p.x1>cx0&&p.x0<cx1){const f=framesIn(p,cx0,cx1);if(f&&f.T>=3)sc.push(CTC.qtyScores(f))}
+  const pick=CTC.qtyPick(sc);if(pick){r.l.qcol={...pick,x0:cx0,x1:cx1,read:d?d.text:'',box};out.rows++}}
  out.ms=ms;out.calls=calls;out.qx=tb.qx;return out}
 /* 017: перенос названия на следующую строку чека. На предчеке название режется по ширине колонки посреди слова
    («Куриный шницель с картофеле» / «м айдахо», «…с опаленным лос» / «осем»), а прежний разбор отбрасывал такие обрывки как шум.
-   Строка таблицы без чисел сразу под строкой с количеством и суммой присоединяется к её названию:
+   Строка таблицы без чисел сразу под строкой с количеством присоединяется к её названию:
    без пробела — если название дошло до правой границы колонки названий, а перенос начат без отступа; иначе через пробел.
-   Строка, в которой колонка количества уверенно прочитала число, переносом не считается (это отдельная позиция с потерянной суммой). */
+   Строка, в которой колонка количества уверенно прочитала число, переносом не считается (это отдельная позиция). */
 const LATC={a:'а',b:'в',c:'с',d:'д',e:'е',h:'н',k:'к',m:'м',n:'н',o:'о',p:'р',r:'г',t:'т',u:'и',x:'х',y:'у',w:'ш'};
 const FNEND=/(?:^|\s)(?:с|со|из|на|по|и|в|без|для|от|к)$/i;
 const fixLat=t=>t.split(/(\s+)/).map(w=>/[a-z]/i.test(w)&&/[a-z]{1,}/i.test(w)?w.replace(/[a-z]/gi,c=>LATC[c.toLowerCase()]||c):w).join('');
-function joinWraps(lines,tb){if(!tb)return lines;const isRow=l=>l.parts.some(p=>isSumTok(p.text)),letterParts=l=>{const N=l.parts.filter(p=>isSumTok(p.text)||isQtyTok(p.text)),x=N.length?Math.min(...N.map(p=>p.rx0??p.x0)):Infinity;return l.parts.filter(p=>/[а-яёa-z]/i.test(p.text)&&!isSumTok(p.text)&&(p.rx1??p.x1)<=x)};
+function joinWraps(lines,tb){if(!tb)return lines;
+ const token=l=>qtyTokenPart(l,tb.qx,Math.max(1,l.y1-l.y0||20)),rowText=l=>/\s[1-9]\d?[.,]0(?:\s|$)/.test(l.text);
+ const isRow=l=>!!(l.qcol&&l.qcol.post>=.65||token(l)||rowText(l));
+ const letterParts=l=>{const q=token(l),x=l.qcol?l.qcol.x0:q?(q.rx0??q.x0):Infinity;return l.parts.filter(p=>/[а-яёa-z]/i.test(p.text)&&(p.rx1??p.x1)<=x)};
+
  const nameEnd=l=>{const P=letterParts(l);if(!P.length)return null;const p=P.reduce((a,b)=>(b.rx1??b.x1)>(a.rx1??a.x1)?b:a),x=p.rx1??p.x1;return{x,cw:(x-(p.rx0??p.x0))/Math.max(1,p.text.trim().length),x0:Math.min(...P.map(q=>q.rx0??q.x0))}};
  const T=lines.slice(tb.hl+1,tb.end).filter(isRow).map(nameEnd).filter(Boolean),maxR=T.length?Math.max(...T.map(e=>e.x)):null,out=[];
  lines.forEach((l,i)=>{const prev=out[out.length-1],inT=i>tb.hl&&i<tb.end;const t=l.text.trim();
@@ -151,8 +163,6 @@ function joinWraps(lines,tb){if(!tb)return lines;const isRow=l=>l.parts.some(p=>
     const j=hard&&!indent&&!/^[(+]/.test(ct)?'':' ',nl={...prev,text:nm+j+ct+(tail?'   '+tail:''),y1:Math.max(prev.y1,l.y1),contParts:[...(prev.contParts||[]),...l.parts],cont:[...(prev.cont||[]),{text:ct,join:j}]};out[out.length-1]=nl;return}}
   out.push({...l,_row:inT&&isRow(l)})});
  out.forEach(l=>{delete l._row});return out}
-/* жадное прочтение только по цифрам и точке */
-function digitsOnly(m){const R=CTC.R,mask=[0,...'0123456789.'].map(c=>c===0?0:CTC.colOf(c));let s='',last=0;for(let t=0;t<m.T;t++){let bi=0,bv=-Infinity;for(const k of mask){const v=m.lp[t*R+k];if(v>bv){bv=v;bi=k}}if(bi&&bi!==last)s+=CTC.ALPHA[bi];last=bi}return s}
 /* ---------- полный проход ---------- */
 async function recognize(src,o){o=o||{};const T0=now(),runner=o.runner,keys=o.keys;if(!runner||!keys)throw new Error('Neural OCR: нет модели');const P_=o.onProgress||(()=>{});
  let g=src.d.length===src.w*src.h*4?IMG.gray(src):src;if(o.quad){const w=IMG.warpQuad(g,o.quad,1600);if(w)g=w}
@@ -186,4 +196,4 @@ async function recognize(src,o){o=o||{};const T0=now(),runner=o.runner,keys=o.ke
   const R3=await recognizeBoxes(G,boxes,runner,keys,v);return R3.res};
  return{text:Lay.text,lines:Lay.lines,words,boxes:items.length,region:Lay.region,hm:Lay.hm,rot,turn,table,size:[g.w,g.h],ms:{...ms,total:now()-T0},calls:R.calls+(table.calls||0),engine:'PP-OCRv5 mobile det + eslav_PP-OCRv5_mobile_rec',
   reread,release:()=>{G=null}}}
-return{joinWraps,fixLat,recognize,skewAngle,boxSkew,prepDet,components,detBoxes,decode,layout,recInput,recognizeBoxes,qtyColumn,tableOf,framesIn,digitsOnly,rot90,xOf}});
+return{joinWraps,fixLat,recognize,skewAngle,boxSkew,prepDet,components,detBoxes,decode,layout,recInput,recognizeBoxes,qtyColumn,tableOf,framesIn,rot90,xOf}});

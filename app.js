@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const S={engine:(()=>{try{return localStorage.getItem('gp-engine')||'neural'}catch(e){return'neural'}})(),orders:[],dict:[],recs:[],rules:[],prices:[],learnRemove:null,learnClear:false,idx:[],srch:null,edit:null,ddk:null,dr:false,dcat:'',v:'home',id:null,d:null,ds:'',dn:'',fin:false,photoOpen:false,ocr:{},msg:'',ph:{},viewer:null,pick:null,repl:0,phErr:null,saveErr:'',busy:false};const DAY=864e5,norm=GP.norm;
+const S={engine:(()=>{try{return localStorage.getItem('gp-engine')||'neural'}catch(e){return'neural'}})(),orders:[],dict:[],recs:[],rules:[],prices:[],learnRemove:null,learnClear:false,idx:[],srch:null,edit:null,ddk:null,dr:false,dcat:'',v:'home',id:null,d:null,ds:'',dn:'',fin:false,photoOpen:false,ocr:{},msg:'',ph:{},viewer:null,pick:null,repl:0,phErr:null,saveErr:'',busy:false};const DAY=864e5;
 function toast(m,bad){const t=$('#toast');t.textContent=m;t.className='toast on'+(bad?' bad':'');clearTimeout(toast.h);toast.h=setTimeout(()=>t.className='toast',bad?8000:3000)}
 /* ---------- IndexedDB (014: заказы, фото, справочник, подтверждённые исправления OCR) ---------- */
 let DBX=null,dbErr='';
@@ -11,10 +11,8 @@ const newId=()=>{let i=Date.now();while(S.orders.some(x=>x.id===i))i++;return i}
 function rebuildDict(){S.dict=GPD.build(GP_SEED.items,S.recs||[]).sort((a,b)=>a.n.localeCompare(b.n,'ru'));S.idx=GPM.index(S.dict)}
 const seedKeys=new Set(GP_SEED.items.map(x=>GPD.key(x.n)));
 /* статус позиции: o — в справочнике (подтверждать не нужно), s — похоже, нужен один тап, u — нет в справочнике; исходный текст OCR хранится в x.ocr */
-/* статус позиции (017: review.js — правила 014, решение нейросети, справочник, цены); исходный текст OCR хранится в x.ocr */
-function recheck(d){GPR.review(d,{idx:S.idx,dict:S.dict,rules:S.rules,prices:S.prices})}
-/* 017: цены за единицу из подтверждённого заказа по чеку (только если сумма позиций сошлась с итогом чека: так в базу не попадёт неверно прочитанная сумма) */
-async function savePrices(d){try{if(!DBX||d.origin==='screenshot'||!d.checkOk)return;const L=GPR.pricesFrom(d.items,S.dict,S.idx);if(!L.length)return;if(await DBX.putPrices(L)){const ks=new Set(L.map(p=>p.k));S.prices=[...S.prices.filter(p=>!ks.has(p.k)),...L]}}catch(e){}}
+/* статус позиции (017: review.js — правила 014, решение нейросети, справочник); исходный текст OCR хранится в x.ocr */
+function recheck(d){GPR.review(d,{idx:S.idx,dict:S.dict,rules:S.rules})}
 const priceOf=k=>GPR.priceMap(S.prices).get(k)||null;
 /* цена из формы справочника: пусто — удалить, число — сохранить с сегодняшней датой */
 async function editPrice(oldK,k,name,v){if(!DBX)return;const was=priceOf(oldK),t=String(v==null?'':v).replace(',','.').trim();
@@ -53,7 +51,7 @@ function card(o){const[s,c]=stt(o);return`<div class="card" data-a="open" data-i
 function vHome(){const L=[...S.orders].sort((a,b)=>(a.done-b.done)||b.t-a.t);
  return`<div class="top"><h1>GONER PACK</h1><button class="ib2" data-a="dict">Справочник · ${S.dict.length}</button></div>${DBX?'':`<div class="bn">Память телефона (IndexedDB) недоступна${dbErr?': '+esc(dbErr):''}. Создать заказ нельзя: он не сохранится.</div>`}
  ${L.length?L.map(card).join(''):'<div class="emp">Заказов пока нет.<br>Добавьте чек доставки или скриншот официанта для навыноса.</div>'}
- <div class="mu" style="text-align:center;margin-top:14px">Версия 018 · справочник ${S.dict.length} · <a href="lab.html">OCR LAB</a></div>
+ <div class="mu" style="text-align:center;margin-top:14px">Версия 019 · справочник ${S.dict.length} · <a href="lab.html">OCR LAB</a></div>
  <div class="fab"><button class="big" data-a="take">🥡 Навынос по скриншоту</button><div class="r home-actions"><button class="sm" data-a="scan">📷 Сканировать чек</button><button class="sm" data-a="manual">Ввести вручную</button></div></div>`}
 const pickBtns=()=>`<div class="r"><button class="sm" data-a="pickc" ${S.busy?'disabled':''}>📷 Камера</button><button class="sm" data-a="pickg" ${S.busy?'disabled':''}>🖼 Галерея</button></div>`;
 function phCard(o,k){const t=k==='receipt'?(o.type==='takeaway'?'Скриншот официанта':'Фото чека'):'Фото готовой доставки',has=k==='receipt'?o.hasReceipt:o.hasDelivery,src=S.ph[o.id+':'+k];let b=`<div class="card"><b>${t}</b>`;
@@ -86,7 +84,7 @@ async function saveDelivery(o,data){S.busy=true;render();const ok=DBX?await DBX.
  if(!ok){S.phErr={id:o.id,data};toast('Фото НЕ сохранено',1);return render()}
  o.hasDelivery=true;S.ph[o.id+':delivery']=data;S.phErr=null;S.repl=0;toast('Фото готовой доставки сохранено');render()}
 const qopts=q=>{const s=[...new Set([...Array.from({length:31},(_,n)=>n),q])].sort((a,b)=>a-b);return s.map(n=>`<option value="${n}" ${n===q?'selected':''}>${n===0?'?':n}</option>`).join('')};
-const QL={good:['Сумма позиций сошлась с итогом чека. Названия всё равно сверьте с фото.','ok2'],ok:['Часть данных не подтверждена автоматически. Сверьте каждую позицию с фото.','wn'],bad:['Распознавание ненадёжно или позиции не найдены. Обрежьте фото и повторите или введите позиции вручную.','bad']};
+const QL={good:['Позиции прочитаны. Сверьте названия и количества с фото.','ok2'],ok:['Часть данных не подтверждена автоматически. Сверьте каждую позицию с фото.','wn'],bad:['Распознавание ненадёжно или позиции не найдены. Обрежьте фото и повторите или введите позиции вручную.','bad']};
 function ocrCard(){const o=S.ocr||{},d=S.d,r=d.ocrRes;let h=`<div class="card"><b>Распознавание</b>`;
  if(o.busy)h+=`<div class="mu" id="ocrstep">${esc(o.step||'Подготовка…')}</div><div class="bar"><i id="ocrbar" style="width:${Math.round((o.pct||0)*100)}%"></i></div><div class="r"><button class="sm" data-a="ocrstop">Остановить</button></div><div class="mu">Фото не отправляется на сервер. При первом запуске скачиваются файлы модели (нужен интернет), потом распознавание идёт на телефоне.</div>`;
  else{if(o.msg)h+=`<div class="mu">${esc(o.msg)}</div>`;
@@ -101,7 +99,7 @@ function revCounts(d){const L=d.items.filter(x=>x.kind!=='cutlery'),need=d.items
 function revSummary(d){const c=revCounts(d),bulk=d.items.filter(x=>x.st==='u'&&!x.gb&&!x.cf&&!GP.hard(x).length&&x.kind!=='cutlery').length;
  return c.n?`<div class="cnt"><span class="ok">✓ ${c.ok} готово</span><span class="${c.left?'wn':'ok'}">${c.left?'⚠ проверить '+c.left:'проверять нечего'}</span><span>блюд ${c.n}</span><span>приборов ${c.cut}</span></div>${bulk>=2?`<div class="r" style="margin:0 0 10px"><button class="sm" data-a="cfall">Оставить как есть все блюда не из справочника (${bulk})</button></div>`:''}`:''}
 function itemCard(x,k){const need=GP.needsOk(x,true),hd=GP.hard(x),cut=x.kind==='cutlery',pk=S.srch&&S.srch.i===k;
- const tag=cut?'<span class="tg o">Прибор</span>':x.st==='o'?`<span class="tg o">✓ В справочнике${x.how==='neural'?' · по нейросети':x.how==='neural+price'?' · по нейросети и цене':x.how==='price'?' · по цене':''}</span>`:x.st==='s'?'<span class="tg s">Похоже на запись справочника</span>':x.gb?'<span class="tg u">Похоже на ошибку распознавания</span>':'<span class="tg u">Нет в справочнике</span>';
+ const tag=cut?'<span class="tg o">Прибор</span>':x.st==='o'?`<span class="tg o">✓ В справочнике${x.how==='neural'?' · по нейросети':''}</span>`:x.st==='s'?'<span class="tg s">Похоже на запись справочника</span>':x.gb?'<span class="tg u">Похоже на ошибку распознавания</span>':'<span class="tg u">Нет в справочнике</span>';
  const was=x.fixed&&GPL.key(x.fixed)!==GPL.key(x.name)?`<div class="mu sm2">OCR: «${esc(x.fixed)}» → ${x.learned?'исправлено по вашему словарю':'исправлено по справочнику'}</div>`:'';
  const target=x.userEdited&&x.st==='o'?GPL.canLearn(x.ocr,x.name,S.dict):null;
  const known=target&&S.rules.some(r=>r.k===GPL.key(x.ocr)&&r.target===target.k);
@@ -112,15 +110,11 @@ function itemCard(x,k){const need=GP.needsOk(x,true),hd=GP.hard(x),cut=x.kind===
  const srch=pk?`<div class="srch"><input data-f="sq" placeholder="Поиск по справочнику" value="${esc(S.srch.q)}" autocomplete="off">${GPM.search(S.srch.q||x.name,S.idx,6).map((r,j)=>`<div class="res" data-a="pickd" data-i="${k}" data-k="${esc(r.d.k)}"><b>${esc(r.n)}</b><span class="mu"> ${esc(r.c)}</span></div>`).join('')||'<div class="mu">Ничего не найдено</div>'}<div class="r"><button class="sm" data-a="srchx">Закрыть</button></div></div>`:'';
  return`<div class="card it ${need&&!x.cf?'wn':''}"><textarea class="nm" data-f="n" data-i="${k}" rows="${Math.max(1,Math.ceil(x.name.length/30))}" placeholder="Название" enterkeyhint="done">${esc(x.name)}</textarea>
  ${x.takeaway?'<div class="mu">🥡 Отмечено «навынос» на скриншоте</div>':''}
- <div class="r"><select data-f="q" data-i="${k}">${qopts(x.qty)}</select><span class="mu">шт.</span>${tag}<span style="flex:1"></span><button class="dl" data-a="del" data-i="${k}">✕</button></div>${was}${priceLine(x,k)}
+ <div class="r"><select data-f="q" data-i="${k}">${qopts(x.qty)}</select><span class="mu">шт.</span>${tag}<span style="flex:1"></span><button class="dl" data-a="del" data-i="${k}">✕</button></div>${was}
  ${hd.length?`<div class="tg s">${hd.map(esc).join('; ')}</div>`:''}
  ${!cut&&x.st!=='o'?`<div class="r">${cands}${alts}<button class="sm" data-a="srch" data-i="${k}">🔍 Из справочника</button>${x.name.trim()?`<button class="sm" data-a="adddict" data-i="${k}">В справочник</button>`:''}</div>`:''}${srch}
  ${learning}
  ${need?(x.cf?'<div class="tg o">✓ Подтверждено</div>':`<div class="r"><button class="sm ok2" data-a="cf" data-i="${k}">${x.st==='o'?'Подтверждаю позицию':'Оставить как есть'}</button></div>`):''}</div>`}
-/* 017: цена за единицу из справочника цен; предложение количества по цене одним нажатием */
-function priceLine(x,k){if(x.kind==='cutlery')return'';let h='';if(x.price)h+=`<div class="mu sm2">Цена ${x.price.unit.toFixed(2)} за шт. (от ${new Date(x.price.t).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})})${x.priceOk?' · ✓ сумма строки сходится':''}</div>`;
- if(x.qtySug&&x.qtySug!==x.qty)h+=`<div class="r"><button class="sm" data-a="qsug" data-i="${k}">Количество по цене: ${x.qtySug}</button></div>`;
- if(x.qconf!=null&&x.qconf<.9&&x.kind!=='cutlery')h+=`<div class="mu sm2">Количество прочитано неуверенно (колонка «Кол-в»)</div>`;return h}
 /* 018: такой ID уже есть среди заказов */
 const dupOf=d=>d.origin==='screenshot'?null:S.orders.find(o=>o.type!=='takeaway'&&String(o.ex||'').trim()&&String(o.ex).trim()===String(d.ex||'').trim());
 function dupWarn(d){const o=dupOf(d);return o?`<div class="bn" style="margin:0 0 8px">Заказ с ID ${esc(oid(o))} уже есть (создан в ${fmt(o.t)}).<div class="r"><button class="sm" data-a="open" data-id="${o.id}">Открыть его</button></div><label style="margin:6px 0 0;display:flex;gap:10px;align-items:center;color:var(--tx)"><input type="checkbox" data-f="dupok" style="width:24px;height:24px" ${d.dupOk?'checked':''}>Это другой заказ — всё равно создать</label></div>`:''}
@@ -132,7 +126,7 @@ function vRev(){const d=S.d,on=true,er=revErrors(d,on),o=S.ocr||{},q=d.quality&&
  ${ocrCard()}
  ${q&&!o.busy&&d.origin!=='screenshot'?`<div class="card ${q[1]}"><b>${esc(q[0])}</b></div>`:''}
  ${(d.warn||[]).filter(w=>!/^(Дополнительный ID|Номер предчека) прочитан/.test(w)).map(w=>`<div class="bn">${esc(w)}</div>`).join('')}
- <div class="card">${d.origin==='screenshot'?`<b>🥡 Заказ навынос</b><div class="mu" style="margin-top:5px">${d.noSource==='local'?'Номер создан автоматически: можно заменить на номер заказа со скриншота.':'Номер взят со скриншота — проверьте его.'}</div><label>Номер заказа<input data-f="no" inputmode="numeric" value="${esc(d.no)}"></label><label>Официант<input data-f="waiter" value="${esc(d.waiter||'')}" placeholder="Кто передал заказ"></label><label>К какому времени (необязательно)<input data-f="due" value="${esc(d.due||'')}" placeholder="Например, 14:30"></label><div class="mu" style="margin:8px 0">${d.screenMode==='table'?'Формат: таблица кассы · ПЦ = количество, Сумма = цена':d.screenMode==='card'?'Формат: карточки блюд с пометками «+ навынос»':'Распознавание скриншота'}</div><div class="r"><label style="flex:1">Стол (необязательно)<input data-f="table" inputmode="numeric" value="${esc(d.table||'')}" placeholder="№ стола"></label><label style="flex:1">Гость (необязательно)<input data-f="guest" inputmode="numeric" value="${esc(d.guest||'')}" placeholder="№ гостя"></label></div>`:`<label>ID заказа<input data-f="ex" inputmode="numeric" value="${esc(d.ex)}" class="${(d.warn||[]).some(w=>w.startsWith('Дополнительный ID прочитан'))?'wnf':''}"></label>${idWarn(d,'Дополнительный ID')}<div class="mu sm2" style="margin:-4px 0 8px">Число с двоеточием над приборами (например, 4837199:). По нему заказ виден в списке.</div>${dupWarn(d)}<label style="margin:0">Номер предчека (необязательно)<input data-f="no" inputmode="numeric" value="${esc(d.no)}"></label>`}</div>
+ <div class="card">${d.origin==='screenshot'?`<b>🥡 Заказ навынос</b><div class="mu" style="margin-top:5px">${d.noSource==='local'?'Номер создан автоматически: можно заменить на номер заказа со скриншота.':'Номер взят со скриншота — проверьте его.'}</div><label>Номер заказа<input data-f="no" inputmode="numeric" value="${esc(d.no)}"></label><label>Официант<input data-f="waiter" value="${esc(d.waiter||'')}" placeholder="Кто передал заказ"></label><label>К какому времени (необязательно)<input data-f="due" value="${esc(d.due||'')}" placeholder="Например, 14:30"></label><div class="mu" style="margin:8px 0">${d.screenMode==='table'?'Формат: таблица кассы · ПЦ = количество':d.screenMode==='card'?'Формат: карточки блюд с пометками «+ навынос»':'Распознавание скриншота'}</div><div class="r"><label style="flex:1">Стол (необязательно)<input data-f="table" inputmode="numeric" value="${esc(d.table||'')}" placeholder="№ стола"></label><label style="flex:1">Гость (необязательно)<input data-f="guest" inputmode="numeric" value="${esc(d.guest||'')}" placeholder="№ гостя"></label></div>`:`<label>ID заказа<input data-f="ex" inputmode="numeric" value="${esc(d.ex)}" class="${(d.warn||[]).some(w=>w.startsWith('Дополнительный ID прочитан'))?'wnf':''}"></label>${idWarn(d,'Дополнительный ID')}<div class="mu sm2" style="margin:-4px 0 8px">Число с двоеточием над приборами (например, 4837199:). По нему заказ виден в списке.</div>${dupWarn(d)}<label style="margin:0">Номер предчека (необязательно)<input data-f="no" inputmode="numeric" value="${esc(d.no)}"></label>`}</div>
  ${d.notes||d.origin==='screenshot'?`<div class="card"><label style="margin:0">Комментарий к заказу / упаковке<textarea data-f="notes" style="min-height:60px">${esc(d.notes||'')}</textarea></label></div>`:''}
  ${revSummary(d)}
  ${d.items.map((x,k)=>itemCard(x,k)).join('')}
@@ -184,8 +178,8 @@ const go=v=>{S.v=v;S.msg='';S.saveErr='';S.repl=0;S.fin=false;scrollTo(0,0);rend
 function shrink(f,mx,q){return new Promise(r=>{const fr=new FileReader();fr.onload=()=>{const i=new Image();i.onload=()=>{const k=Math.min(1,mx/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',q))};i.onerror=()=>r(null);i.src=fr.result};fr.onerror=()=>r(null);fr.readAsDataURL(f)})}
 const decode=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;const x=c.getContext('2d');x.drawImage(i,0,0);const id=x.getImageData(0,0,c.width,c.height);ok({w:c.width,h:c.height,d:id.data})};i.onerror=()=>no(new Error('не удалось открыть фото'));i.src=u});
 function applyParse(d){const r=d.origin==='screenshot'?GPS.parse(d.txt||'',{matcher:GPM,idx:S.idx}):GP.parse(d.txt||'');if(d.origin==='screenshot')fillScreenshot(d,r);else fillFrom(d,r);return r}
-function fillFrom(d,p){if(p.no)d.no=p.no;d.ex=p.ex||d.ex||'';d.items=p.items.length?p.items.map(x=>({...x,cf:false})):[blank()];d.skipped=p.skipped;d.dropped=p.dropped;d.notes=p.notes||d.notes||'';d.warn=p.warn.filter(w=>!/^Номер предчека/.test(w));d.quality=p.quality;d.checkOk=!!(p.check&&p.check.ok);d.warnOk=false;
- if(p.quality!=='good'&&!p.check)d.warn.push(p.items.length?'Итог чека не найден или не подтвердил сумму позиций: сверьте каждую позицию с фото.':'Позиции в тексте не найдены.');recheck(d)}
+function fillFrom(d,p){if(p.no)d.no=p.no;d.ex=p.ex||d.ex||'';d.items=p.items.length?p.items.map(x=>({...x,cf:false})):[blank()];d.skipped=p.skipped;d.dropped=p.dropped;d.notes=p.notes||d.notes||'';d.warn=p.warn.filter(w=>!/^Номер предчека/.test(w));d.quality=p.quality;d.warnOk=false;
+ if(!p.items.length)d.warn.push('Позиции в тексте не найдены.');recheck(d)}
 /* 015: скриншоты официантов — отдельный режим OCR, без предположения о структуре предчека. */
 function fillScreenshot(d,p){
  d.items=p.items.length?p.items:[blank()];d.skipped=p.skipped;d.dropped=[];d.warn=[...p.warn];d.warnOk=false;d.quality='';d.ex='';
@@ -211,7 +205,7 @@ async function runScreenshotOcr(opts){
  }catch(e){if(S.d!==d)return;S.ocr={msg:run.cancel?'Распознавание остановлено.':'Скриншот не распознан: '+e.message+'. Введите позиции вручную.'};return render()}
  if(S.d!==d)return;if(run.cancel){S.ocr={msg:'Распознавание остановлено.'};return render()}
  d.txt=res.text;const p=GPS.parse(res.text,{matcher:GPM,idx:S.idx,layout:res.layout,width:res.width});fillScreenshot(d,p);
- d.ocrRes={engine:used,best:used==='neural'?'Нейросеть · скриншот':'Tesseract · скриншот',sec:res.ms/1000,boxes:res.boxes,rot:res.rot,load:res.load,runs:[{id:used}],mode:'screenshot',diag:'GONER PACK 017 · Скриншот ('+p.mode+')\n'+res.text};
+ d.ocrRes={engine:used,best:used==='neural'?'Нейросеть · скриншот':'Tesseract · скриншот',sec:res.ms/1000,boxes:res.boxes,rot:res.rot,load:res.load,runs:[{id:used}],mode:'screenshot',diag:'GONER PACK 019 · Скриншот ('+p.mode+')\n'+res.text};
  S.ocr={msg:note+(p.items.length?`Найдено позиций: ${p.items.length}. Неоднозначные строки: ${p.skipped.length}. Проверьте скриншот перед созданием заказа.`:'Блюда не определены уверенно. Добавьте позиции вручную по скриншоту.')};render();
 }
 function ocrProgress(run,ev){if(run.cancel)return;const o=S.ocr;o.pct=ev.pct||0;const ph=ev.phase==='variant'?`Проход ${ev.run} из ${ev.runs}: ${ev.label}`:ev.label||'Подготовка';o.step=ph+(ev.pct?` — ${Math.round(ev.pct*100)}%`:'');const a=$('#ocrstep'),b=$('#ocrbar');if(a)a.textContent=o.step;if(b)b.style.width=Math.round((ev.phase==='variant'?(((ev.run-1)+(ev.pct||0))/ev.runs):ev.phase==='neural-load'?(ev.pct||0)*.3:ev.phase==='neural-det'?.35:ev.phase==='neural-rec'?.4+(ev.pct||0)*.6:(ev.pct||0)*.2)*100)+'%'}
@@ -282,16 +276,20 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  else if(a==='ecancel'){S.edit=null;render()}
  else if(a==='esave'){const e=S.edit,n=GPD.clean(e.n),k=GPD.key(n),old=S.dict.find(x=>x.k===e.k);if(!k||!old)return toast('Укажите название',1);if(k!==e.k&&S.dict.some(x=>x.k===k))return toast('Такое блюдо уже есть в справочнике',1);
   const rec={k,n,c:GPD.clean(e.c),a:GPD.uniq(e.a.split(/\n+/)),src:old.src==='import'?'import':old.src==='user'?'user':'edit'};if(k!==e.k&&!await dictDrop(e.k))return;if(await dictPut(rec)){await editPrice(e.k,k,n,e.p);S.edit=null;if(S.d)recheck(S.d);render()}}
- else if(a==='qsug'){const x=d.items[i];if(x&&x.qtySug){x.qty=x.qtySug;x.qtyUser=true;x.qtyRead=x.qty;x.cf=false;recheck(d)}render()}else if(a==='cf'){d.items[i].cf=true;render()}
+ else if(a==='cf'){d.items[i].cf=true;render()}
  else if(a==='adddict'){await addDict(d.items[i].name,'');recheck(d);render()}
- else if(a==='sk-add'){const raw=d.skipped[i].line,parsed=d.origin==='screenshot'?GPS.parseLine(raw,GPM,S.idx):null;d.items.push({name:parsed?parsed.name:raw,qty:parsed?parsed.qty:0,kind:'dish',ocr:parsed?parsed.name:raw,doubt:['добавлено вручную из непроверенной строки'],cf:false,st:'u'});d.skipped.splice(i,1);recheck(d);render()}
+ else if(a==='sk-add'){const row=d.skipped[i],raw=row.line,parsed=d.origin==='screenshot'?GPS.parseLine(raw,GPM,S.idx):null;
+  const x={name:parsed?parsed.name:raw,qty:parsed?parsed.qty:row.qty||0,kind:'dish',doubt:['добавлено вручную из непроверенной строки'],cf:false,st:'u'};
+  const at=d.items.findIndex(y=>y.line!=null&&y.line>row.at);
+  const pos=at>=0?at:Number.isInteger(row.before)?row.before:d.items.length;d.items.splice(pos,0,x);
+  d.skipped.splice(i,1);recheck(d);render()}
  else if(a==='sk-rm'){d.skipped.splice(i,1);render()}
  else if(a==='create'){if(S.busy)return;const on=S.dict.length>0;if(revErrors(d,on).length)return render();
-  const mg=[];d.items.forEach(x=>{const y=mg.find(z=>norm(z.n)===norm(x.name)&&z.k===x.kind);y?(y.q+=x.qty,y.takeaway=y.takeaway||!!x.takeaway):mg.push({n:x.name.trim(),q:x.qty,g:0,k:x.kind,takeaway:!!x.takeaway})});
-  const n={id:d.id,no:d.no.trim(),ex:String(d.ex||'').trim(),note:String(d.notes||'').trim(),table:String(d.table||'').trim(),guest:String(d.guest||'').trim(),type:d.origin==='screenshot'?'takeaway':'delivery',origin:d.origin||'receipt',waiter:String(d.waiter||'').trim(),due:String(d.due||'').trim(),t:Date.now(),items:mg,done:false,hasReceipt:!!d.photo,hasDelivery:false};
+  const items=d.items.map(x=>({n:x.name.trim(),q:x.qty,g:0,k:x.kind,takeaway:!!x.takeaway}));
+  const n={id:d.id,no:d.no.trim(),ex:String(d.ex||'').trim(),note:String(d.notes||'').trim(),table:String(d.table||'').trim(),guest:String(d.guest||'').trim(),type:d.origin==='screenshot'?'takeaway':'delivery',origin:d.origin||'receipt',waiter:String(d.waiter||'').trim(),due:String(d.due||'').trim(),t:Date.now(),items,done:false,hasReceipt:!!d.photo,hasDelivery:false};
   S.busy=true;render();const ok=DBX?await DBX.createOrder(n,d.photo||null):false;S.busy=false;
   if(!ok){S.saveErr='Заказ НЕ создан: запись в память телефона не удалась'+(DBX?'':' (память недоступна)')+'. Нажмите «Создать заказ», чтобы повторить.';toast('Заказ не создан',1);return render()}
-  S.orders.push(n);savePrices(d);if(d.photo)S.ph[n.id+':receipt']=d.photo;S.id=n.id;S.d=null;S.ocr={};go('order')}
+  S.orders.push(n);if(d.photo)S.ph[n.id+':receipt']=d.photo;S.id=n.id;S.d=null;S.ocr={};go('order')}
  else if(a==='dadd'){if(await addDict(S.dn,S.dcat)){S.dn='';S.dcat=''}if(S.d)recheck(S.d);render()}});
 document.addEventListener('change',async e=>{const t=e.target,f=t.dataset.f,i=+t.dataset.i,d=S.d;
  if((t.id==='fc'||t.id==='fg')&&t.files[0]){const fl=t.files[0],o=S.orders.find(x=>x.id===S.pick);t.value='';if(!o||o.done||(!o.hasDelivery&&!GPC.canAddDelivery(o)))return toast('Сейчас добавить фото нельзя',1);const data=await shrink(fl,1280,.78);if(!data)return toast('Не удалось прочитать фото',1);await saveDelivery(o,data)}
